@@ -845,6 +845,9 @@ botaoGoogle.addEventListener("click", async () => {
   }
 });
 
+// O mesmo botão também fica em Ajustes → Conexões.
+$("conectarGoogleAjustes").addEventListener("click", () => botaoGoogle.click());
+
 // ---------- WhatsApp ----------
 const botaoWhatsapp = $("botaoWhatsapp");
 api("/api/whatsapp/status").then((s) => (botaoWhatsapp.hidden = !s.configurado)).catch(() => {});
@@ -1148,7 +1151,8 @@ if (window.matchMedia("(min-width: 961px)").matches) atualizarToledo();
 async function atualizarConexoes() {
   try {
     const g = await api("/api/google/status");
-    $("statusGoogle").textContent = !g.configurado ? "⚪ Não configurado." : g.conectado ? "🟢 Conectado." : "⚪ Desconectado: toque em \"Conectar Google Agenda\" na Agenda.";
+    $("statusGoogle").textContent = !g.configurado ? "⚪ Não configurado." : g.conectado ? "🟢 Conectado." : "⚪ Desconectado: toque no botão abaixo para conectar.";
+    $("conectarGoogleAjustes").hidden = !g.configurado || g.conectado;
   } catch (erro) { $("statusGoogle").textContent = erro.message; }
   try {
     const w = await api("/api/whatsapp/status");
