@@ -288,7 +288,7 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
     if (quem === "estudante") {
       // Modo Escola: só a conversa com o professor (com foto do exercício). O resto é bloqueado.
       if (rota === "POST /api/conversar/ao-vivo") return conversarAoVivo(req, cerebroEstudante, "escola-", await escola.contexto());
-      if (rota === "GET /api/escola/progresso") return json(await escola.progresso());
+      if (rota === "GET /api/escola/progresso") return json({ ...(await escola.progresso()), nome: process.env.JARVIS_NOME_ESTUDANTE || "" });
       if (rota === "POST /api/conversa/limpar") {
         const { conversa } = await corpo(req);
         if (typeof conversa === "string" && ID_VALIDO.test(conversa)) await cerebroEstudante.limpar("escola-" + conversa);
@@ -372,6 +372,7 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
           toledo.configurado ? toledo.carteira().catch(() => null) : null,
         ]);
         return json({
+          nome: process.env.JARVIS_NOME_USUARIO || "",
           previsao,
           proximoLembrete: lembretes.find((l) => new Date(l.quando) > agora) || null,
           proximoEvento: evento,
