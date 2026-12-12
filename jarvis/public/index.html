@@ -11,7 +11,7 @@
   <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600&family=Exo+2:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600&family=Exo+2:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" />
   <link rel="stylesheet" href="estilo.css" />
   <script>
     // Aplica o tema salvo antes de desenhar a página (evita piscar com a cor errada).
@@ -19,10 +19,11 @@
   </script>
 </head>
 <body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="grade"></div>
 
   <header>
-    <div class="marca">J.A.R.V.I.S</div>
+    <div class="marca"><span class="marca-ponto" aria-hidden="true"></span>J.A.R.V.I.S</div>
     <div class="placar" id="placarEscola" hidden title="Suas estrelas e dias seguidos estudando"></div>
     <div class="relogio" id="relogio">--:--</div>
     <div class="controles">
@@ -40,11 +41,17 @@
   <main>
     <!-- Início: núcleo, resumo do dia e conversa -->
     <section class="centro aba" id="abaInicio" data-aba="inicio">
-      <button class="reator" id="reator" aria-label="Falar com o Jarvis">
-        <span class="anel a1"></span><span class="anel a2"></span>
-        <canvas class="nucleo-canvas" id="nucleo" aria-hidden="true"></canvas>
-      </button>
-      <div class="estado" id="estado">Toque no círculo e fale</div>
+      <div class="heroi">
+        <div class="boas-vindas">
+          <h1 id="saudacao">Olá!</h1>
+          <p id="dataHoje"></p>
+          <div class="estado" id="estado">Toque no círculo e fale</div>
+        </div>
+        <button class="reator" id="reator" aria-label="Falar com o Jarvis">
+          <span class="anel a1"></span><span class="anel a2"></span>
+          <canvas class="nucleo-canvas" id="nucleo" aria-hidden="true"></canvas>
+        </button>
+      </div>
       <div class="hoje" id="hoje" aria-label="Resumo de hoje"></div>
 
       <div class="conversa" id="conversa" aria-live="polite"></div>

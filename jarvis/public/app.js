@@ -908,6 +908,15 @@ setInterval(verificarLembretes, 15000);
 // ---------- Início ----------
 const hora = new Date().getHours();
 const saudacao = hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
+// Saudação no topo do Início ("Boa noite, Fulano 👋") e a data de hoje.
+function mostrarSaudacao(nome) {
+  const h = new Date().getHours();
+  const s = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  $("saudacao").textContent = `${s}${nome ? `, ${nome}` : ""}!`;
+  const data = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  $("dataHoje").textContent = data.charAt(0).toUpperCase() + data.slice(1);
+}
+mostrarSaudacao("");
 adicionarMensagem(`${saudacao}! Sou o Jarvis. Posso pesquisar na internet, anotar coisas, criar lembretes e cuidar das suas finanças. É só falar.`, "jarvis");
 definirEstado(null);
 atualizarPaineis();
@@ -1081,6 +1090,7 @@ async function atualizarHoje() {
   const caixa = $("hoje");
   try {
     const h = await api("/api/hoje");
+    if (h.nome) mostrarSaudacao(h.nome);
     const itens = [];
     if (h.previsao) itens.push(`🌤️ ${h.previsao.maxima}° / ${h.previsao.minima}° · ${h.previsao.condicao}${h.previsao.chuva != null ? ` · ${h.previsao.chuva}% chuva` : ""}`);
     if (h.proximoEvento) itens.push(`📅 ${h.proximoEvento.diaInteiro ? "" : horaCurta(h.proximoEvento.inicio) + " "}${h.proximoEvento.titulo}`);
@@ -1239,6 +1249,7 @@ async function atualizarPlacar() {
     const p = await api("/api/escola/progresso");
     const placar = $("placarEscola");
     placar.textContent = `⭐ ${p.estrelas}  🔥 ${p.diasSeguidos}`;
+    if (p.nome) mostrarSaudacao(p.nome);
     placar.hidden = false;
     if (estrelasMostradas !== null && p.estrelas > estrelasMostradas) {
       placar.classList.remove("ganhou"); void placar.offsetWidth; placar.classList.add("ganhou");
