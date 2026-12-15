@@ -1252,10 +1252,34 @@ test("resumo diário: desligar, pular o próximo e mudar a hora valem para Whats
   assert.equal((await alterarResumo(armazem, { acao: "cancelar_pulo" })).pularDia, "");
 
   // Mudar a hora para as 8h: às 7h30 não sai, às 8h sai.
-  await alterarResumo(armazem, { acao: "mudar_hora", hora: 8 });
+  await alterarResumo(armazem, { acao: "mudar_hora", hora: 8 }, as("2026-11-26T20:00:00-03:00"));
   assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-11-27T07:30:00-03:00")), { enviado: false });
   assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-11-27T08:05:00-03:00")), { enviado: true });
   await assert.rejects(alterarResumo(armazem, { acao: "mudar_hora", hora: 25 }), /0 a 23/);
+});
+
+test("resumo diário: mudar a hora não liga, e ligar depois do horário não manda nada no mesmo dia", async () => {
+  process.env.TZ = "America/Sao_Paulo";
+  const armazem = new ArmazemBlobs(blobsFalso());
+  const banco = new Banco(armazem);
+  const tg = { nome: "telegram", configurado: true, enviados: [], enviar: async function (t) { this.enviados.push(t); } };
+  const as = (iso) => new Date(iso);
+
+  // Desligado + muda a hora para 8h: continua desligado e nada sai.
+  await alterarResumo(armazem, { acao: "desligar" });
+  const r = await alterarResumo(armazem, { acao: "mudar_hora", hora: 8 }, as("2026-12-13T10:10:00-03:00"));
+  assert.equal(r.ligado, false);
+  assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-12-13T10:13:00-03:00")), { enviado: false });
+
+  // Liga às 10h10 (o horário das 8h já passou): hoje não sai; amanhã às 8h sai normalmente.
+  await alterarResumo(armazem, { acao: "ligar" }, as("2026-12-13T10:10:00-03:00"));
+  assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-12-13T10:13:00-03:00")), { enviado: false });
+  assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-12-14T08:01:00-03:00")), { enviado: true });
+
+  // Liga antes do horário: sai no mesmo dia.
+  await alterarResumo(armazem, { acao: "desligar" });
+  await alterarResumo(armazem, { acao: "ligar" }, as("2026-12-15T06:00:00-03:00"));
+  assert.deepEqual(await enviarResumoDiario(banco, armazem, tg, null, as("2026-12-15T08:01:00-03:00")), { enviado: true });
 });
 
 test("resumo diário: o Jarvis tem a ferramenta e a tela tem a rota", async () => {

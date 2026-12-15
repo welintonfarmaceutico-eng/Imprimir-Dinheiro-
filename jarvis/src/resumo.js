@@ -25,6 +25,8 @@ export async function configDoResumo(armazem, env = process.env) {
     ligado: typeof salvo.ligado === "boolean" ? salvo.ligado : horaEnv !== null,
     hora: Number.isInteger(salvo.hora) ? salvo.hora : (horaEnv ?? 7),
     pularDia: salvo.pularDia || "",
+    // Dia em que foi ligado (ou mudou de hora) depois do horário: nesse dia não manda "atrasado".
+    naoEnviarDia: salvo.naoEnviarDia || "",
   };
 }
 
@@ -43,8 +45,9 @@ export async function alterarResumo(armazem, { acao, hora }, agora = new Date())
     case "ligar": c.ligado = true; break;
     case "desligar": c.ligado = false; c.pularDia = ""; break;
     case "mudar_hora":
+      // Só muda a hora: se estiver desligado, continua desligado (para ligar, use "ligar").
       if (!Number.isInteger(hora) || hora < 0 || hora > 23) throw new Error("A hora precisa ser de 0 a 23.");
-      c.hora = hora; c.ligado = true; break;
+      c.hora = hora; break;
     case "pular_proximo": {
       // O próximo é o de hoje, se ainda não chegou a hora; senão, o de amanhã.
       const hoje = hojeLocal(agora);
@@ -57,6 +60,9 @@ export async function alterarResumo(armazem, { acao, hora }, agora = new Date())
     case "ver": break;
     default: throw new Error(`Ação desconhecida: ${acao}`);
   }
+  // Ligou (ou mudou a hora) depois do horário de hoje: o primeiro resumo sai só amanhã,
+  // em vez de chegar de surpresa logo em seguida.
+  if (acao === "ligar" || acao === "mudar_hora") c.naoEnviarDia = horaLocal(agora) >= c.hora ? hojeLocal(agora) : "";
   if (acao !== "ver") await armazem.salvar("config", "resumo", c);
   return { ...c, descricao: descreverResumo(c, agora) };
 }
@@ -153,6 +159,7 @@ export async function enviarResumoDiario(banco, armazem, whatsapp, agenda, agora
 
   const hoje = hojeLocal(agora);
   if (conf.pularDia === hoje) return { enviado: false, pulado: true };
+  if (conf.naoEnviarDia === hoje) return { enviado: false };
   const colecao = whatsapp.nome === "telegram" ? "resumo-diario-telegram" : "resumo-diario"; // cada canal guarda o seu
   const registro = (await armazem.obter(colecao, hoje)) || { tentativas: 0 };
   if (registro.enviado || registro.tentativas >= MAX_TENTATIVAS) return { enviado: false };
@@ -202,6 +209,7 @@ export async function enviarRelatorioMensal(banco, armazem, whatsapp, agora = ne
   const hoje = hojeLocal(agora);
   const h = horaLocal(agora);
   if (!hoje.endsWith("-01") || h < hora || h >= hora + JANELA_HORAS) return { enviado: false };
+  if (conf.naoEnviarDia === hoje) return { enviado: false };
 
   const mes = mesAnterior(hoje.slice(0, 7));
   const colecao = whatsapp.nome === "telegram" ? "relatorio-mensal-telegram" : "relatorio-mensal";
