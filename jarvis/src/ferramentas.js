@@ -365,7 +365,7 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
       name: "configurar_resumo_diario",
       description:
         "Liga, desliga, pula ou muda a hora do resumo diário que chega no WhatsApp e no Telegram (o relatório do mês, no dia 1º, segue o mesmo liga/desliga e horário). " +
-        "Ações: ligar; desligar; pular_proximo (pula só o próximo: o de hoje, se ainda não chegou a hora, senão o de amanhã); cancelar_pulo; mudar_hora (use hora de 0 a 23); ver (mostra como está). " +
+        "Ações: ligar; desligar; pular_proximo (pula só o próximo: o de hoje, se ainda não chegou a hora, senão o de amanhã); cancelar_pulo; mudar_hora (use hora de 0 a 23; só muda a hora, não liga: se a pessoa pedir para receber o resumo num horário e ele estiver desligado, chame ligar e depois mudar_hora); ver (mostra como está). " +
         "Em hora use -1 quando a ação não for mudar_hora.",
       input_schema: obj({
         acao: { type: "string", enum: ["ligar", "desligar", "pular_proximo", "cancelar_pulo", "mudar_hora", "ver"] },
