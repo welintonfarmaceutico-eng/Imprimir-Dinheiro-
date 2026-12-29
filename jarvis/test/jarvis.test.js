@@ -235,12 +235,54 @@ test("google: ferramentas da agenda entram para o Jarvis", () => {
   assert.deepEqual(com.filter((n) => n.startsWith("agenda_")), ["agenda_listar_eventos", "agenda_criar_evento", "agenda_apagar_evento"]);
 });
 
-test("ferramentas de apagar devolvem o resultado de verdade", async () => {
+test("ferramentas de apagar: só apagam com confirmação numa mensagem nova do usuário", async () => {
   const banco = novoBanco();
   const f = criarFerramentas(banco);
   const nota = await banco.adicionarNota("x");
-  assert.deepEqual(await f.executar("apagar_nota", { id: nota.id }), { apagada: true });
-  assert.deepEqual(await f.executar("apagar_nota", { id: nota.id }), { apagada: false });
+  // 1ª chamada: não apaga, pede confirmação.
+  const pedido = await f.executar("apagar_nota", { id: nota.id }, { turno: "t1" });
+  assert.equal(pedido.precisa_confirmar, true);
+  assert.equal((await banco.listarNotas()).length, 1);
+  // Na MESMA mensagem (ex.: um documento mandando apagar), continua sem apagar.
+  assert.equal((await f.executar("apagar_nota", { id: nota.id }, { turno: "t1" })).precisa_confirmar, true);
+  assert.equal((await banco.listarNotas()).length, 1);
+  // Na mensagem seguinte (o usuário disse "sim"): apaga de verdade.
+  assert.deepEqual(await f.executar("apagar_nota", { id: nota.id }, { turno: "t2" }), { apagada: true });
+  assert.equal((await banco.listarNotas()).length, 0);
+  // Depois de apagar, o pedido acaba: um novo pedido volta a exigir confirmação.
+  assert.equal((await f.executar("apagar_nota", { id: nota.id }, { turno: "t3" })).precisa_confirmar, true);
+
+  // Gastos e contatos seguem a mesma regra.
+  const t = await banco.adicionarTransacao({ tipo: "saida", valor: 10, categoria: "x", descricao: "y" });
+  assert.equal((await f.executar("apagar_transacao", { id: t.id }, { turno: "a" })).precisa_confirmar, true);
+  assert.deepEqual(await f.executar("apagar_transacao", { id: t.id }, { turno: "b" }), { apagada: true });
+});
+
+test("senha: bloqueia o endereço depois de 5 senhas erradas diferentes e avisa", async () => {
+  const armazem = new ArmazemBlobs(blobsFalso());
+  const tratar = criarJarvis(armazem, { senha: "certa" });
+  const pedir = (s, ip = "1.2.3.4") => tratar(new Request("http://x/api/perfil", { headers: { "x-jarvis-senha": s, "cf-connecting-ip": ip } }));
+  // A mesma senha errada repetida (vários pedidos da tela) conta uma vez só.
+  for (let i = 0; i < 6; i++) assert.equal((await pedir("velha")).status, 401);
+  assert.equal((await pedir("certa")).status, 200);
+  // 5 senhas diferentes erradas: bloqueia, até com a senha certa.
+  for (const s of ["a", "b", "c", "d"]) assert.equal((await pedir(s)).status, 401);
+  assert.equal((await pedir("e")).status, 401);
+  const bloqueado = await pedir("certa");
+  assert.equal(bloqueado.status, 429);
+  assert.match((await bloqueado.json()).erro, /Tente de novo em 15 minutos/);
+  // Outro endereço continua funcionando.
+  assert.equal((await pedir("certa", "5.6.7.8")).status, 200);
+});
+
+test("senha: no Cloudflare (exigirSenha), sem JARVIS_SENHA o Jarvis trava em vez de abrir", async () => {
+  const tratar = criarJarvis(new ArmazemBlobs(blobsFalso()), { senha: "", exigirSenha: true });
+  const r = await tratar(new Request("http://x/api/painel"));
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).erro, /JARVIS_SENHA/);
+  // Sem exigirSenha (computador de casa, testes), continua aberto como antes.
+  const aberto = criarJarvis(new ArmazemBlobs(blobsFalso()), { senha: "" });
+  assert.equal((await aberto(new Request("http://x/api/perfil"))).status, 200);
 });
 
 // ---------- WhatsApp (CallMeBot simulado) ----------

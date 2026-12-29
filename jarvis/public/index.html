@@ -5,18 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#03080f" />
   <title>Jarvis</title>
-  <!-- use-credentials: com o login do Netlify ligado, sem isso o Chrome não consegue ler o manifest e o ícone vira uma letra -->
-  <link rel="manifest" href="manifest.json" crossorigin="use-credentials" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icone.svg" type="image/svg+xml" />
   <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600&family=Exo+2:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" />
   <link rel="stylesheet" href="estilo.css" />
-  <script>
-    // Aplica o tema salvo antes de desenhar a página (evita piscar com a cor errada).
-    try { document.documentElement.dataset.tema = localStorage.getItem("jarvis.tema") || "azul"; } catch {}
-  </script>
+  <!-- Aplica o tema salvo antes de desenhar a página (fica num arquivo por causa da política de segurança). -->
+  <script src="tema.js"></script>
 </head>
 <body>
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>

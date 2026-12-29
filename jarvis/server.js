@@ -1,5 +1,5 @@
 // Servidor local do Jarvis (para rodar no seu computador).
-// No Netlify, quem atende a API é netlify/functions/api.mjs.
+// No Cloudflare, quem atende a API é cloudflare/worker.js.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";

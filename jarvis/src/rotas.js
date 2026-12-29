@@ -58,7 +58,12 @@ export function explicarErro(erro) {
   return { mensagem: `Tive um problema para pensar agora. Tente de novo em instantes.${detalhe ? ` (Detalhe técnico: ${detalhe})` : ""}` };
 }
 
-export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", senhaEstudante = process.env.JARVIS_SENHA_ESTUDANTE || "", cliente = null, computadorOpcoes = {}, telegramOpcoes = {}, vozOpcoes = {} } = {}) {
+// Proteção contra quem tenta adivinhar a senha: depois de MAX_ERROS_SENHA senhas erradas seguidas
+// do mesmo endereço, esse endereço fica bloqueado por BLOQUEIO_SENHA_MS.
+export const MAX_ERROS_SENHA = 5;
+export const BLOQUEIO_SENHA_MS = 15 * 60 * 1000;
+
+export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", senhaEstudante = process.env.JARVIS_SENHA_ESTUDANTE || "", exigirSenha = false, cliente = null, computadorOpcoes = {}, telegramOpcoes = {}, vozOpcoes = {} } = {}) {
   definirFuso();
   const banco = new Banco(armazem);
   const agenda = new GoogleAgenda(armazem);
@@ -91,7 +96,7 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
   // Quem está usando: "adulto" (senha do Jarvis), "estudante" (senha do Modo Escola) ou ninguém.
   function perfil(req) {
     const enviada = req.headers.get("x-jarvis-senha") || "";
-    if (!senha) return "adulto";
+    if (!senha) return exigirSenha ? null : "adulto"; // no Cloudflare, sem senha configurada o Jarvis trava
     if (confere(enviada, senha)) return "adulto";
     if (senhaEstudante && confere(enviada, senhaEstudante)) return "estudante";
     return null;
@@ -188,6 +193,14 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
     }
   }
 
+  // Avisa no Telegram (e no WhatsApp) quando alguém erra a senha várias vezes.
+  async function avisarSenhaErrada(ip) {
+    const texto = `🔒 Jarvis: alguém errou a senha ${MAX_ERROS_SENHA} vezes seguidas (endereço ${ip}). Bloqueei esse endereço por 15 minutos. Se não foi você, troque a senha JARVIS_SENHA no Cloudflare.`;
+    const canalTelegram = await telegram.canal();
+    if (canalTelegram.configurado) await canalTelegram.enviar(texto);
+    else if (whatsapp.configurado) await whatsapp.enviar(texto);
+  }
+
   const paginaGoogle = (mensagem, ok) =>
     new Response(
       `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -264,8 +277,34 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
       }
     }
 
+    if (exigirSenha && !senha) return json({ erro: "O Jarvis está travado: falta a variável JARVIS_SENHA no Cloudflare." }, 503);
+    // Endereço de quem pediu (o Cloudflare informa); fora dele, um valor fixo.
+    const ip = (req.headers.get("cf-connecting-ip") || "local").replace(/[^0-9a-fA-F:.]/g, "").slice(0, 45) || "local";
+    const tentativas = (await armazem.obter("senha-erros", ip)) || { erros: 0, ate: 0 };
+    if (tentativas.ate > Date.now()) {
+      const minutos = Math.ceil((tentativas.ate - Date.now()) / 60000);
+      return json({ erro: `Muitas senhas erradas. Tente de novo em ${minutos} minuto${minutos === 1 ? "" : "s"}.` }, 429);
+    }
     const quem = perfil(req);
-    if (!quem) return json({ erro: "Senha incorreta" }, 401);
+    if (!quem) {
+      // Só conta quem mandou alguma senha (a tela pede a senha sem enviar nada na primeira vez).
+      // A mesma senha errada repetida (a tela faz vários pedidos de uma vez) conta uma vez só.
+      const marca = crypto.createHash("sha256").update(req.headers.get("x-jarvis-senha") || "").digest("hex").slice(0, 16);
+      if (req.headers.get("x-jarvis-senha") && marca !== tentativas.ultima) {
+        tentativas.ultima = marca;
+        tentativas.erros = (tentativas.ate && tentativas.ate <= Date.now() ? 0 : tentativas.erros) + 1;
+        tentativas.ate = 0;
+        if (tentativas.erros >= MAX_ERROS_SENHA) {
+          tentativas.ate = Date.now() + BLOQUEIO_SENHA_MS;
+          tentativas.erros = 0;
+          avisarSenhaErrada(ip).catch((e) => console.error("Aviso de senha:", e.message));
+        }
+        tentativas.em = Date.now();
+        await armazem.salvar("senha-erros", ip, tentativas);
+      }
+      return json({ erro: "Senha incorreta" }, 401);
+    }
+    if (tentativas.erros) await armazem.apagar("senha-erros", ip); // acertou: zera a contagem
     if (rota === "GET /api/perfil") return json({ perfil: quem });
 
     // Banco de vozes (adulto e Modo Escola).
