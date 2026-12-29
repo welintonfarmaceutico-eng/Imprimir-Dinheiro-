@@ -1382,3 +1382,51 @@ $("salvarLimiteUso").addEventListener("click", async () => {
 $("botaoAjustes").addEventListener("click", atualizarUso);
 carregarPerfil().then(atualizarUso);
 setInterval(atualizarUso, 5 * 60 * 1000);
+
+// ---------- Ajustes: por onde chegam os avisos ----------
+async function carregarAvisos() {
+  if (perfil === "estudante") return;
+  try {
+    const a = await api("/api/avisos");
+    const sel = $("canaisAvisos");
+    sel.replaceChildren(...Object.entries(a.opcoes).map(([v, nome]) => new Option(nome, v, false, v === a.canais)));
+  } catch (erro) { $("statusAvisos").textContent = erro.message; }
+}
+$("botaoAjustes").addEventListener("click", carregarAvisos);
+$("canaisAvisos").addEventListener("change", async (e) => {
+  try {
+    const r = await api("/api/avisos", { method: "POST", body: JSON.stringify({ canais: e.target.value }) });
+    $("statusAvisos").textContent = `✅ Pronto: ${r.descricao}. Se o canal escolhido estiver desconectado, o Jarvis usa o outro.`;
+  } catch (erro) { $("statusAvisos").textContent = erro.message; }
+});
+
+// ---------- Ajustes: cópia de segurança ----------
+const statusBackup = (texto, tipo = "") => { const p = $("statusBackup"); p.textContent = texto; p.className = `nota-pc ${tipo}`; };
+$("backupBaixar").addEventListener("click", async () => {
+  try {
+    const resp = await fetch("/api/backup", { headers: { "x-jarvis-senha": senha } });
+    if (!resp.ok) throw new Error(resp.status === 401 ? "Entre de novo no Jarvis e tente outra vez." : `Erro ${resp.status}`);
+    const nome = (resp.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || "jarvis-copia.json";
+    const link = criar("a", { href: URL.createObjectURL(await resp.blob()), download: nome });
+    document.body.append(link); link.click(); link.remove();
+    statusBackup("✅ Cópia baixada. Guarde o arquivo num lugar seguro (Google Drive, por exemplo).", "ok");
+  } catch (erro) { statusBackup(erro.message, "ruim"); }
+});
+$("backupTelegram").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/backup/telegram", { method: "POST", body: "{}" });
+    statusBackup(`✅ Mandei no Telegram: ${r.contagem.transacoes} gastos/ganhos, ${r.contagem.notas} notas, ${r.contagem.lembretes} lembretes e ${r.contagem.contatos} contatos.`, "ok");
+  } catch (erro) { statusBackup(erro.message, "ruim"); }
+});
+$("backupArquivo").addEventListener("change", async (e) => {
+  const arquivo = e.target.files?.[0];
+  e.target.value = "";
+  if (!arquivo) return;
+  try {
+    const dados = JSON.parse(await arquivo.text());
+    const r = await api("/api/backup/restaurar", { method: "POST", body: JSON.stringify(dados) });
+    const total = Object.values(r.restaurados).reduce((a, b) => a + b, 0);
+    statusBackup(`✅ Recuperei ${total} itens da cópia. Nada que já existia foi apagado.`, "ok");
+    atualizarPaineis();
+  } catch (erro) { statusBackup(erro instanceof SyntaxError ? "Esse arquivo não é uma cópia do Jarvis." : erro.message, "ruim"); }
+});

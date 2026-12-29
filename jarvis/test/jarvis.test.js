@@ -1602,3 +1602,78 @@ test("uso: cada resposta da IA vira gasto do perfil certo; rota só para o adult
   assert.equal((await pedir("GET", "/api/uso", "filha")).status, 403);
   assert.deepEqual(await (await pedir("POST", "/api/uso/limite", "pai", { mensalReais: "50" })).json(), { limite: 50 });
 });
+
+// ---------- Manutenção: limpeza, cópia de segurança e canal dos avisos ----------
+import { limparAntigos, montarBackup, restaurarBackup, manutencaoAgendada, canaisDeAviso, definirAvisos } from "../src/manutencao.js";
+
+test("manutenção: apaga só o que é antigo e nunca finanças, notas e lembretes ativos", async () => {
+  const armazem = new ArmazemBlobs(blobsFalso());
+  const agora = new Date("2026-12-29T12:00:00-03:00");
+  const velho = new Date("2026-08-01T12:00:00-03:00");
+  await armazem.salvar("conversas", "antiga", { mensagens: [], atualizadaEm: velho.toISOString() });
+  await armazem.salvar("conversas", "nova", { mensagens: [], atualizadaEm: agora.toISOString() });
+  await armazem.salvar("telegram-recebidas", "1", { em: velho.getTime() });
+  await armazem.salvar("resumo-diario", "2026-08-01", { enviado: true });
+  await armazem.salvar("resumo-diario", "2026-12-28", { enviado: true });
+  await armazem.salvar("pc-respostas", "x", { ok: true });
+  await armazem.salvar("transacoes", "t1", { id: "t1", data: velho.toISOString(), valor: 10 });
+  await armazem.salvar("notas", "n1", { id: "n1", criadaEm: velho.toISOString() });
+  await armazem.salvar("lembretes", "l1", { id: "l1", quando: velho.toISOString(), concluido: true });
+  await armazem.salvar("lembretes", "l2", { id: "l2", quando: velho.toISOString(), concluido: true, repetir: "mensal" });
+  await armazem.salvar("lembretes", "l3", { id: "l3", quando: agora.toISOString() });
+
+  const apagados = await limparAntigos(armazem, agora);
+  assert.deepEqual(apagados, { conversas: 1, "telegram-recebidas": 1, "resumo-diario": 1, "pc-respostas": 1, lembretes: 1 });
+  assert.ok(await armazem.obter("conversas", "nova"));
+  assert.ok(await armazem.obter("transacoes", "t1"));
+  assert.ok(await armazem.obter("notas", "n1"));
+  assert.ok(await armazem.obter("lembretes", "l2")); // repete: fica
+  assert.ok(await armazem.obter("lembretes", "l3")); // ativo: fica
+});
+
+test("cópia de segurança: leva os dados, deixa chaves de fora e recupera sem apagar nada", async () => {
+  const origem = new ArmazemBlobs(blobsFalso());
+  await origem.salvar("transacoes", "t1", { id: "t1", valor: 10 });
+  await origem.salvar("contatos", "mae", { nome: "Mãe", telefones: ["+5531999990000"] });
+  await origem.salvar("config", "resumo", { ligado: true, hora: 8 });
+  await origem.salvar("config", "google", { refreshToken: "segredo" });
+  await origem.salvar("config", "pc", { chave: "segredo" });
+  const backup = await montarBackup(origem);
+  assert.equal(backup.contagem.transacoes, 1);
+  assert.ok(!JSON.stringify(backup).includes("segredo"));
+
+  const destino = new ArmazemBlobs(blobsFalso());
+  await destino.salvar("notas", "n9", { id: "n9", texto: "fica" });
+  const r = await restaurarBackup(destino, JSON.parse(JSON.stringify(backup)));
+  assert.equal(r.restaurados.transacoes, 1);
+  assert.ok(await destino.obter("notas", "n9"));
+  assert.deepEqual(await destino.obter("config", "resumo"), { ligado: true, hora: 8 });
+  assert.equal(await destino.obter("config", "google"), null);
+  await assert.rejects(restaurarBackup(destino, { qualquer: 1 }), /não é uma cópia/);
+});
+
+test("cópia de segurança: sai sozinha no Telegram aos domingos às 9h, uma vez", async () => {
+  process.env.TZ = "America/Sao_Paulo";
+  const armazem = new ArmazemBlobs(blobsFalso());
+  await armazem.salvar("config", "telegram", { chatId: 42 });
+  const enviados = [];
+  const tg = { configurado: true, enviarArquivo: async (chat, nome, conteudo) => enviados.push({ chat, nome, tam: conteudo.length }) };
+  assert.equal((await manutencaoAgendada(armazem, tg, new Date("2027-01-03T08:30:00-03:00"))).backup, undefined); // domingo 8h30: ainda não
+  assert.equal((await manutencaoAgendada(armazem, tg, new Date("2027-01-03T09:01:00-03:00"))).backup, true);
+  assert.equal((await manutencaoAgendada(armazem, tg, new Date("2027-01-03T09:02:00-03:00"))).backup, undefined); // só uma vez
+  assert.equal((await manutencaoAgendada(armazem, tg, new Date("2027-01-04T09:01:00-03:00"))).backup, undefined); // segunda: não
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0].nome, "jarvis-copia-2027-01-03.json");
+});
+
+test("avisos: 'só Telegram' desliga o WhatsApp, mas volta a usar se o Telegram estiver desconectado", async () => {
+  const armazem = new ArmazemBlobs(blobsFalso());
+  const zap = { nome: "whatsapp", configurado: true }, tg = { nome: "telegram", configurado: true };
+  assert.equal((await canaisDeAviso(armazem, zap, tg)).whatsapp.configurado, true); // padrão: os dois
+  await definirAvisos(armazem, "telegram");
+  const so = await canaisDeAviso(armazem, zap, tg);
+  assert.equal(so.whatsapp.configurado, false);
+  assert.equal(so.telegram.configurado, true);
+  assert.equal((await canaisDeAviso(armazem, zap, { nome: "telegram", configurado: false })).whatsapp.configurado, true);
+  await assert.rejects(definirAvisos(armazem, "pombo"), /Escolha/);
+});

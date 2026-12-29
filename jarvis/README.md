@@ -57,27 +57,24 @@ O Jarvis roda no **Cloudflare Workers**: as telas, a API e os lembretes a cada m
 
 1. No painel do Cloudflare: **Workers & Pages → Create → Import a repository**, escolha este repositório.
 2. Em **Root directory** (pasta raiz) coloque `jarvis`. O comando de publicação é `npx wrangler deploy` (o padrão).
-3. Depois da primeira publicação, em **Settings → Variables and Secrets**, adicione como **Secret**: `ANTHROPIC_API_KEY`, `JARVIS_SENHA` (obrigatória: sem o login do Netlify, a senha é a única proteção), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `WHATSAPP_TELEFONE`, `WHATSAPP_APIKEY`; e, se quiser, `JARVIS_NOME_USUARIO`.
+3. Depois da primeira publicação, em **Settings → Variables and Secrets**, adicione como **Secret**: `ANTHROPIC_API_KEY`, `JARVIS_SENHA` (obrigatória: sem ela o Jarvis fica travado de propósito), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `WHATSAPP_TELEFONE`, `WHATSAPP_APIKEY`; e, se quiser, `JARVIS_NOME_USUARIO`.
 4. No Google Cloud, no cliente OAuth, adicione o novo endereço de retorno: `https://SEU-ENDERECO.workers.dev/api/google/retorno`.
 5. Abra o novo endereço, reconecte o Google Agenda e baixe de novo o Jarvis PC (a chave do PC é nova).
 
-Cada `merge` na `main` publica sozinho. As publicações do Cloudflare são grátis.
+Cada `merge` na `main` publica sozinho. As publicações do Cloudflare são grátis. A cada atualização (pull request), o GitHub roda os testes sozinho e mostra um sinal verde ou vermelho (`.github/workflows/testes.yml`).
 
-## Publicar no Netlify (usar no celular de qualquer lugar)
+## Segurança
 
-O projeto já vem pronto para o Netlify: a API roda como Netlify Function (`netlify/functions/api.mjs`) e os dados ficam no Netlify Blobs.
+- **Senha:** depois de 5 senhas erradas diferentes do mesmo endereço, ele fica bloqueado por 15 minutos e o Jarvis avisa no Telegram. Sem `JARVIS_SENHA`, o Jarvis no Cloudflare trava em vez de abrir.
+- **Apagar com confirmação:** notas, gastos, compromissos e contatos só são apagados depois que você confirma numa mensagem nova. Um documento com ordens escondidas não consegue confirmar sozinho.
+- **Ordens escondidas:** textos da internet, documentos, fotos e mensagens encaminhadas são tratados como informação, nunca como ordens.
+- **Página:** `public/_headers` define a política de segurança (só o próprio Jarvis e as fontes do Google podem ser carregados).
 
-1. No Netlify, abra o projeto e vá em **Project configuration → Build & deploy → Link repository**. Se ainda não tiver um projeto, use **Add new project → Import an existing project**.
-2. Escolha o GitHub e o repositório **Imprimir-Dinheiro-**.
-3. Configure:
-   - **Branch to deploy:** `main`
-   - **Base directory:** `jarvis`
-   - **Build command:** deixe vazio
-   - **Publish directory:** `public` (já definido no `netlify.toml`)
-4. Em **Project configuration → Environment variables**, crie a variável `ANTHROPIC_API_KEY` com a sua chave e marque-a como **secreta**.
-5. Faça um novo deploy em **Deploys → Trigger deploy**.
+## Manutenção automática
 
-Para limitar o acesso, o Netlify pode exigir login da sua equipe (*Visitor access → Team login*). Assim só você usa o Jarvis. Outra opção é definir `JARVIS_SENHA` nas variáveis de ambiente.
+- **Cópia de segurança:** todo domingo às 9h, o Jarvis manda no Telegram um arquivo com gastos, notas, lembretes, contatos e o progresso da escola. Senhas, chaves e ligações (Google, PC, Telegram) ficam de fora. Em **Ajustes → Cópia de segurança** dá para baixar uma cópia na hora, mandar no Telegram ou recuperar de um arquivo (recuperar não apaga nada que já existe).
+- **Limpeza:** todo dia às 3h, apaga conversas e registros de envio com mais de 90 dias e lembretes já feitos (que não se repetem) com mais de 90 dias. Finanças, notas, contatos e o progresso da escola nunca são apagados.
+- **Canal dos avisos:** em **Ajustes → Avisos chegam por**, escolha Telegram e WhatsApp, só Telegram ou só WhatsApp. Se o escolhido estiver desconectado, o Jarvis usa o outro.
 
 No Chrome do Android, use *Adicionar à tela inicial* para ele abrir como um aplicativo.
 
@@ -94,8 +91,8 @@ A configuração é feita uma vez só, no Google Cloud, e leva uns 10 minutos.
    - Em **Público-alvo**, clique em **Publicar app** para colocá-lo **Em produção**. Em modo "Teste", o Google desconecta o Jarvis a cada 7 dias.
 4. Em **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**:
    - Tipo: **Aplicativo da Web**
-   - **URIs de redirecionamento autorizados**: `https://SEU-SITE.netlify.app/api/google/retorno`. Para usar no computador, adicione também `http://localhost:3000/api/google/retorno`.
-5. Copie o **ID do cliente** e a **Chave secreta do cliente** e crie as variáveis `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no Netlify (marque a chave secreta como **secret**) ou no `.env`. No Netlify, faça um novo deploy depois.
+   - **URIs de redirecionamento autorizados**: `https://SEU-ENDERECO.workers.dev/api/google/retorno`. Para usar no computador, adicione também `http://localhost:3000/api/google/retorno`.
+5. Copie o **ID do cliente** e a **Chave secreta do cliente** e crie as variáveis `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no Cloudflare (marque a chave secreta como **Secret**) ou no `.env`.
 6. Abra o Jarvis e toque em **Conectar Google Agenda**. Na tela "O Google não verificou este app", toque em **Avançado → Acessar Jarvis**. É normal: o app é seu e só você usa.
 
 O Jarvis só pede acesso aos **eventos** da agenda. Para desconectar, remova o acesso em **myaccount.google.com/permissions**.
@@ -107,12 +104,12 @@ Os avisos usam o **CallMeBot**, um serviço gratuito que manda mensagens para o 
 1. Abra a página oficial do CallMeBot para WhatsApp (callmebot.com, seção "WhatsApp API") e veja qual é o número atual do robô.
 2. Salve esse número nos contatos do celular e mande para ele, pelo WhatsApp, a mensagem que a página indicar (algo como "I allow callmebot to send me messages").
 3. Em alguns segundos você recebe a sua **apikey**.
-4. No Netlify, crie as variáveis:
+4. No Cloudflare (**Settings → Variables and Secrets**), crie as variáveis:
    - `WHATSAPP_TELEFONE`: seu número **exatamente como aparece na mensagem de ativação do robô**, com DDI e DDD, ex.: `+553199998888`. Atenção: muitos números do Brasil estão registrados no WhatsApp **sem o 9 extra**. Se o número tiver um 9 a mais ou a menos, o CallMeBot responde "APIKey is invalid".
    - `WHATSAPP_APIKEY`: a apikey recebida (marque como **secret**)
-5. Faça um novo deploy e toque em **Mandar resumo do dia no WhatsApp** na tela do Jarvis.
+5. Toque em **Mandar resumo do dia no WhatsApp** na tela do Jarvis para testar.
 
-A cada minuto, a função agendada `lembretes-whatsapp` confere os lembretes que acabaram de vencer e manda cada um uma vez só. Lembretes vencidos há mais de 30 minutos não são enviados.
+A cada minuto, o relógio do Cloudflare (`triggers.crons` em `wrangler.jsonc`) confere os lembretes que acabaram de vencer e manda cada um uma vez só. Lembretes vencidos há mais de 30 minutos não são enviados.
 
 ### Resumo diário
 
@@ -224,19 +221,19 @@ Se o modelo recusar um pedido por engano, o próprio servidor da Anthropic tenta
 ```
 jarvis/
 ├── server.js                  # servidor local (no seu computador)
-├── netlify/functions/api.mjs  # a mesma API, rodando no Netlify
+├── cloudflare/worker.js       # o Jarvis no Cloudflare: API, telas e relógio de cada minuto
 ├── src/rotas.js               # rotas da API (usadas pelos dois)
 ├── src/cerebro.js             # conversa com o Claude e executa as ferramentas
 ├── src/ferramentas.js         # notas, lembretes e finanças (definições das ferramentas)
 ├── src/db.js                  # regras dos dados
-├── src/armazem.js             # onde salva: arquivo local ou Netlify Blobs
+├── src/armazem.js             # onde salva: arquivo local ou banco D1 do Cloudflare
+├── src/manutencao.js          # cópia de segurança, limpeza e canal dos avisos
 ├── src/google.js              # conexão e acesso ao Google Agenda
 ├── src/whatsapp.js            # avisos no WhatsApp (CallMeBot)
 ├── src/computador.js          # ponte com o Jarvis PC (fila no banco + assinatura HMAC)
 ├── src/jarvis-pc-modelo.js    # o programa do Windows (PowerShell), preenchido no download
-├── netlify/functions/lembretes-whatsapp.mjs  # confere os lembretes a cada minuto
 ├── public/                    # interface (HTML, CSS e JS com voz)
 └── test/                      # testes: npm test
 ```
 
-No computador, tudo fica salvo em `dados/jarvis.json`. No Netlify, fica no Netlify Blobs (menu **Data & Storage → Blobs**).
+No computador, tudo fica salvo em `dados/jarvis.json`. No Cloudflare, fica no banco D1 `jarvis` (menu **Storage & Databases → D1**).
