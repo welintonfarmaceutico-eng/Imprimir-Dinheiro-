@@ -623,3 +623,4 @@ input, select, textarea { border-radius: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .aurora i, .marca-ponto { animation: none !important; }
 }
+#rotuloRestaurar { display: block; text-align: center; color: var(--acento-claro); cursor: pointer; }

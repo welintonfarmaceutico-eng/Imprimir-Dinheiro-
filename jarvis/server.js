@@ -1,5 +1,5 @@
 // Servidor local do Jarvis (para rodar no seu computador).
-// No Netlify, quem atende a API é netlify/functions/api.mjs.
+// No Cloudflare, quem atende a API é cloudflare/worker.js.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +15,7 @@ const PORTA = Number(process.env.PORT || 3000);
 const armazem = new ArmazemArquivo(process.env.JARVIS_DADOS || path.join(aqui, "dados", "jarvis.json"));
 const tratar = criarJarvis(armazem);
 
-// Lembretes no WhatsApp: confere a cada minuto (no Netlify, quem faz isso é a função agendada).
+// Lembretes no WhatsApp: confere a cada minuto (no Cloudflare, quem faz isso é o relógio de cada minuto).
 setInterval(() => verificarLembretesWhatsApp(armazem).catch((e) => console.error(e)), 60 * 1000);
 
 const TIPOS = {

@@ -1,5 +1,5 @@
 // API do Jarvis no formato padrão da web (Request -> Response).
-// Usada tanto pelo servidor local (server.js) quanto pela função do Netlify.
+// Usada tanto pelo servidor local (server.js) quanto pelo Cloudflare (cloudflare/worker.js).
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { Banco } from "./db.js";
@@ -19,11 +19,12 @@ import { Voz } from "./voz.js";
 import { Contatos } from "./contatos.js";
 import { Uso } from "./uso.js";
 import { Toledo } from "./toledo.js";
+import { CANAIS, canaisDeAviso, definirAvisos, manutencaoAgendada, montarBackup, nomeDoBackup, preferenciaDeAvisos, restaurarBackup } from "./manutencao.js";
 
 const json = (dados, status = 200) => Response.json(dados, { status });
 const ID_VALIDO = /^[A-Za-z0-9-]{1,64}$/;
 
-// Fuso horário dos lembretes e das datas. (TZ é reservado no Netlify, por isso JARVIS_FUSO.)
+// Fuso horário dos lembretes e das datas. (pode ser mudado com JARVIS_FUSO.)
 export function definirFuso() {
   process.env.TZ = process.env.JARVIS_FUSO || "America/Sao_Paulo";
 }
@@ -58,7 +59,12 @@ export function explicarErro(erro) {
   return { mensagem: `Tive um problema para pensar agora. Tente de novo em instantes.${detalhe ? ` (Detalhe técnico: ${detalhe})` : ""}` };
 }
 
-export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", senhaEstudante = process.env.JARVIS_SENHA_ESTUDANTE || "", cliente = null, computadorOpcoes = {}, telegramOpcoes = {}, vozOpcoes = {} } = {}) {
+// Proteção contra quem tenta adivinhar a senha: depois de MAX_ERROS_SENHA senhas erradas seguidas
+// do mesmo endereço, esse endereço fica bloqueado por BLOQUEIO_SENHA_MS.
+export const MAX_ERROS_SENHA = 5;
+export const BLOQUEIO_SENHA_MS = 15 * 60 * 1000;
+
+export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", senhaEstudante = process.env.JARVIS_SENHA_ESTUDANTE || "", exigirSenha = false, cliente = null, computadorOpcoes = {}, telegramOpcoes = {}, vozOpcoes = {} } = {}) {
   definirFuso();
   const banco = new Banco(armazem);
   const agenda = new GoogleAgenda(armazem);
@@ -91,7 +97,7 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
   // Quem está usando: "adulto" (senha do Jarvis), "estudante" (senha do Modo Escola) ou ninguém.
   function perfil(req) {
     const enviada = req.headers.get("x-jarvis-senha") || "";
-    if (!senha) return "adulto";
+    if (!senha) return exigirSenha ? null : "adulto"; // no Cloudflare, sem senha configurada o Jarvis trava
     if (confere(enviada, senha)) return "adulto";
     if (senhaEstudante && confere(enviada, senhaEstudante)) return "estudante";
     return null;
@@ -177,15 +183,23 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
 
   // Avisa no WhatsApp que o crédito acabou, no máximo uma vez a cada 24 horas.
   async function avisarCreditoNoWhatsApp(mensagem) {
-    if (!whatsapp.configurado) return;
     try {
       const ultimo = await armazem.obter("config", "aviso-credito");
       if (ultimo && Date.now() - ultimo.em < 24 * 60 * 60 * 1000) return;
-      await whatsapp.enviar(`⚠️ Jarvis: ${mensagem}`);
+      const canais = await canaisDeAviso(armazem, whatsapp, await telegram.canal());
+      for (const c of [canais.telegram, canais.whatsapp]) if (c.configurado) await c.enviar(`⚠️ Jarvis: ${mensagem}`).catch((e) => console.error("Aviso de crédito:", e.message));
       await armazem.salvar("config", "aviso-credito", { em: Date.now() });
     } catch (e) {
       console.error("Aviso de crédito no WhatsApp:", e.message);
     }
+  }
+
+  // Avisa no Telegram (e no WhatsApp) quando alguém erra a senha várias vezes.
+  async function avisarSenhaErrada(ip) {
+    const texto = `🔒 Jarvis: alguém errou a senha ${MAX_ERROS_SENHA} vezes seguidas (endereço ${ip}). Bloqueei esse endereço por 15 minutos. Se não foi você, troque a senha JARVIS_SENHA no Cloudflare.`;
+    const canalTelegram = await telegram.canal();
+    if (canalTelegram.configurado) await canalTelegram.enviar(texto);
+    else if (whatsapp.configurado) await whatsapp.enviar(texto);
   }
 
   const paginaGoogle = (mensagem, ok) =>
@@ -264,8 +278,34 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
       }
     }
 
+    if (exigirSenha && !senha) return json({ erro: "O Jarvis está travado: falta a variável JARVIS_SENHA no Cloudflare." }, 503);
+    // Endereço de quem pediu (o Cloudflare informa); fora dele, um valor fixo.
+    const ip = (req.headers.get("cf-connecting-ip") || "local").replace(/[^0-9a-fA-F:.]/g, "").slice(0, 45) || "local";
+    const tentativas = (await armazem.obter("senha-erros", ip)) || { erros: 0, ate: 0 };
+    if (tentativas.ate > Date.now()) {
+      const minutos = Math.ceil((tentativas.ate - Date.now()) / 60000);
+      return json({ erro: `Muitas senhas erradas. Tente de novo em ${minutos} minuto${minutos === 1 ? "" : "s"}.` }, 429);
+    }
     const quem = perfil(req);
-    if (!quem) return json({ erro: "Senha incorreta" }, 401);
+    if (!quem) {
+      // Só conta quem mandou alguma senha (a tela pede a senha sem enviar nada na primeira vez).
+      // A mesma senha errada repetida (a tela faz vários pedidos de uma vez) conta uma vez só.
+      const marca = crypto.createHash("sha256").update(req.headers.get("x-jarvis-senha") || "").digest("hex").slice(0, 16);
+      if (req.headers.get("x-jarvis-senha") && marca !== tentativas.ultima) {
+        tentativas.ultima = marca;
+        tentativas.erros = (tentativas.ate && tentativas.ate <= Date.now() ? 0 : tentativas.erros) + 1;
+        tentativas.ate = 0;
+        if (tentativas.erros >= MAX_ERROS_SENHA) {
+          tentativas.ate = Date.now() + BLOQUEIO_SENHA_MS;
+          tentativas.erros = 0;
+          avisarSenhaErrada(ip).catch((e) => console.error("Aviso de senha:", e.message));
+        }
+        tentativas.em = Date.now();
+        await armazem.salvar("senha-erros", ip, tentativas);
+      }
+      return json({ erro: "Senha incorreta" }, 401);
+    }
+    if (tentativas.erros) await armazem.apagar("senha-erros", ip); // acertou: zera a contagem
     if (rota === "GET /api/perfil") return json({ perfil: quem });
 
     // Banco de vozes (adulto e Modo Escola).
@@ -460,6 +500,39 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
       case "POST /api/pc/desconectar":
         await computador.desconectar();
         return json({ ok: true });
+      // Por onde chegam os avisos (Ajustes).
+      case "GET /api/avisos": {
+        const canais = await preferenciaDeAvisos(armazem);
+        return json({ canais, descricao: CANAIS[canais], opcoes: CANAIS });
+      }
+      case "POST /api/avisos":
+        try {
+          return json(await definirAvisos(armazem, (await corpo(req)).canais));
+        } catch (erro) {
+          return json({ erro: erro.message }, 400);
+        }
+      // Cópia de segurança: baixar, mandar no Telegram agora e recuperar.
+      case "GET /api/backup":
+        return new Response(JSON.stringify(await montarBackup(armazem), null, 1), {
+          headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${nomeDoBackup()}"`, "cache-control": "no-store" },
+        });
+      case "POST /api/backup/telegram": {
+        const chatId = (await armazem.obter("config", "telegram"))?.chatId;
+        if (!telegram.configurado || !chatId) return json({ erro: "Conecte o Telegram primeiro (Ajustes → Telegram)." }, 400);
+        try {
+          const backup = await montarBackup(armazem);
+          await telegram.enviarArquivo(chatId, nomeDoBackup(), JSON.stringify(backup, null, 1), "💾 Cópia de segurança do Jarvis (pedida agora). Guarde este arquivo.");
+          return json({ ok: true, contagem: backup.contagem });
+        } catch (erro) {
+          return json({ erro: erro.message }, 400);
+        }
+      }
+      case "POST /api/backup/restaurar":
+        try {
+          return json(await restaurarBackup(armazem, await corpo(req)));
+        } catch (erro) {
+          return json({ erro: erro.message }, 400);
+        }
       case "GET /api/lembretes/vencidos":
         return json(await banco.lembretesVencidos());
       default:
@@ -468,13 +541,14 @@ export function criarJarvis(armazem, { senha = process.env.JARVIS_SENHA || "", s
   };
 }
 
-// Usada a cada minuto (função agendada do Netlify, ou o relógio do servidor local).
+// Usada a cada minuto (relógio do Cloudflare, ou o relógio do servidor local).
 // Manda os lembretes que venceram e, na hora marcada, o resumo do dia.
 export async function verificarLembretesWhatsApp(armazem) {
   definirFuso();
   const banco = new Banco(armazem);
-  const whatsapp = new WhatsApp();
-  const telegram = await new Telegram(armazem).canal(); // os avisos também vão para o Telegram, se conectado
+  const telegramApi = new Telegram(armazem);
+  // Os avisos vão pelo Telegram e/ou WhatsApp, conforme a escolha em Ajustes.
+  const { whatsapp, telegram } = await canaisDeAviso(armazem, new WhatsApp(), await telegramApi.canal());
   const resultado = await enviarLembretesVencidos(banco, armazem, whatsapp);
   await enviarLembretesVencidos(banco, armazem, telegram).catch((e) => console.error("Telegram, lembretes:", e.message));
   await banco.avancarRepetidos(); // lembretes que se repetem passam para a próxima vez
@@ -490,5 +564,7 @@ export async function verificarLembretesWhatsApp(armazem) {
   // Relatório do Modo Escola para o pai/mãe (às 19h, se a criança estudou no dia).
   await new Escola(armazem).enviarRelatorio([whatsapp, telegram]).catch((e) => console.error("Relatório da escola:", e.message));
   await enviarRelatorioMensal(banco, armazem, telegram);
+  // Limpeza de dados antigos (3h) e cópia de segurança semanal no Telegram (domingo, 9h).
+  await manutencaoAgendada(armazem, telegramApi).catch((e) => console.error("Manutenção:", e.message));
   return { ...resultado, resumo: resumo.enviado, relatorio: relatorio.enviado, instagram: insta.avisos };
 }

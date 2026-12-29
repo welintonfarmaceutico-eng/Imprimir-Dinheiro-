@@ -1,6 +1,8 @@
 // Onde os dados ficam guardados. Cada item é um registro separado, por coleção.
 //  - ArmazemArquivo: arquivo JSON no disco (rodando no seu computador)
-//  - ArmazemBlobs:   Netlify Blobs (rodando no Netlify)
+//  - ArmazemBlobs:   formato do Netlify Blobs (usado nos testes, com um armazém falso em memória)
+//  - ArmazemD1:      Cloudflare D1 (onde o Jarvis roda)
+// listarComId devolve [{ id, valor }], usado pela limpeza automática e pela cópia de segurança.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -19,6 +21,9 @@ export class ArmazemArquivo {
 
   async listar(colecao) {
     return Object.values(this.dados[colecao] || {});
+  }
+  async listarComId(colecao) {
+    return Object.entries(this.dados[colecao] || {}).map(([id, valor]) => ({ id, valor }));
   }
   async obter(colecao, id) {
     return this.dados[colecao]?.[id] ?? null;
@@ -49,6 +54,11 @@ export class ArmazemBlobs {
     const { blobs } = await this.store.list({ prefix: `${colecao}/` });
     const itens = await Promise.all(blobs.map((b) => this.store.get(b.key, { type: "json" })));
     return itens.filter(Boolean);
+  }
+  async listarComId(colecao) {
+    const { blobs } = await this.store.list({ prefix: `${colecao}/` });
+    const itens = await Promise.all(blobs.map(async (b) => ({ id: b.key.slice(colecao.length + 1), valor: await this.store.get(b.key, { type: "json" }) })));
+    return itens.filter((i) => i.valor);
   }
   async obter(colecao, id) {
     return this.store.get(`${colecao}/${id}`, { type: "json" });
@@ -84,6 +94,11 @@ export class ArmazemD1 {
     await this.#preparar();
     const { results } = await this.db.prepare("SELECT valor FROM itens WHERE colecao = ?").bind(colecao).all();
     return results.map((r) => JSON.parse(r.valor));
+  }
+  async listarComId(colecao) {
+    await this.#preparar();
+    const { results } = await this.db.prepare("SELECT id, valor FROM itens WHERE colecao = ?").bind(colecao).all();
+    return results.map((r) => ({ id: r.id, valor: JSON.parse(r.valor) }));
   }
   async obter(colecao, id) {
     await this.#preparar();

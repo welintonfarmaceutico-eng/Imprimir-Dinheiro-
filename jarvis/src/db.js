@@ -1,4 +1,4 @@
-// Regras de notas, lembretes e finanças, sobre qualquer armazém (arquivo ou Netlify Blobs).
+// Regras de notas, lembretes e finanças, sobre qualquer armazém (arquivo no computador ou banco D1 do Cloudflare).
 import crypto from "node:crypto";
 
 import { REPETICOES, hojeLocal, lerData, proximaRepeticao } from "./fuso.js";

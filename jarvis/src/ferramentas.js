@@ -115,7 +115,29 @@ export function criarFerramentasEstudante(escola = null) {
   };
 }
 
+// Apagar só com confirmação numa mensagem NOVA do usuário. Na primeira chamada a ferramenta não
+// apaga: guarda o pedido e manda a IA perguntar. Só uma chamada feita em outra mensagem (outro
+// "turno") apaga de verdade. Assim, um documento ou site com ordens escondidas não consegue fazer
+// a IA pedir e confirmar sozinha na mesma resposta.
+const VALIDADE_CONFIRMACAO_MS = 10 * 60 * 1000;
+export async function comConfirmacao(armazem, ctx, chave, descricao, apagar) {
+  if (!armazem) return apagar(); // sem banco (alguns testes): apaga direto
+  const id = chave.replace(/[^A-Za-z0-9:_-]/g, "_").slice(0, 120);
+  const pendente = await armazem.obter("confirmacoes", id);
+  const turno = ctx?.turno || "";
+  if (pendente && turno && pendente.turno !== turno && Date.now() - pendente.em < VALIDADE_CONFIRMACAO_MS) {
+    await armazem.apagar("confirmacoes", id);
+    return apagar();
+  }
+  if (!pendente || pendente.turno !== turno) await armazem.salvar("confirmacoes", id, { turno, em: Date.now() });
+  return {
+    precisa_confirmar: true,
+    instrucao: `Ainda NÃO apaguei. Pergunte ao usuário se pode apagar ${descricao} e pare. Só chame esta ferramenta de novo depois que ele responder que sim, numa nova mensagem.`,
+  };
+}
+
 export function criarFerramentas(banco, agenda = null, whatsapp = null, computador = null, toledo = null, clima = null, instagram = null, escola = null, contatos = null, uso = null) {
+  const armazem = banco?.armazem || null;
   const ferramentas = [
     // ---------- Notas ----------
     {
@@ -137,10 +159,10 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
     {
       definicao: {
         name: "apagar_nota",
-        description: "Apaga uma anotação pelo id. Use listar_notas antes para descobrir o id.",
+        description: "Apaga uma anotação pelo id. Use listar_notas antes para descobrir o id. Na primeira vez ela só pede confirmação: pergunte ao usuário e chame de novo quando ele disser sim.",
         input_schema: obj({ id: { type: "string" } }),
       },
-      executar: async ({ id }) => ({ apagada: await banco.apagarNota(id) }),
+      executar: async ({ id }, ctx) => comConfirmacao(armazem, ctx, `nota:${id}`, "essa anotação", async () => ({ apagada: await banco.apagarNota(id) })),
     },
 
     // ---------- Lembretes ----------
@@ -227,10 +249,10 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
     {
       definicao: {
         name: "apagar_transacao",
-        description: "Apaga uma transação pelo id. Use listar_transacoes antes para descobrir o id.",
+        description: "Apaga uma transação pelo id. Use listar_transacoes antes para descobrir o id. Na primeira vez ela só pede confirmação: pergunte ao usuário e chame de novo quando ele disser sim.",
         input_schema: obj({ id: { type: "string" } }),
       },
-      executar: async ({ id }) => ({ apagada: await banco.apagarTransacao(id) }),
+      executar: async ({ id }, ctx) => comConfirmacao(armazem, ctx, `transacao:${id}`, "esse gasto ou ganho", async () => ({ apagada: await banco.apagarTransacao(id) })),
     },
   ];
 
@@ -265,10 +287,10 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
       {
         definicao: {
           name: "agenda_apagar_evento",
-          description: "Apaga um compromisso do Google Agenda pelo id. Use agenda_listar_eventos antes para achar o id e confirme com o usuário qual evento apagar.",
+          description: "Apaga um compromisso do Google Agenda pelo id. Use agenda_listar_eventos antes para achar o id. Na primeira vez ela só pede confirmação: diga qual evento é, pergunte ao usuário e chame de novo quando ele disser sim.",
           input_schema: obj({ id: { type: "string" } }),
         },
-        executar: ({ id }) => agenda.apagarEvento(id),
+        executar: ({ id }, ctx) => comConfirmacao(armazem, ctx, `evento:${id}`, "esse compromisso da agenda", () => agenda.apagarEvento(id)),
       },
     );
   }
@@ -335,13 +357,13 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
           apelido: { type: "string" },
         }),
       },
-      executar: async ({ acao, nome, telefone, apelido }) => {
+      executar: async ({ acao, nome, telefone, apelido }, ctx) => {
         if (acao === "buscar") {
           const achados = await contatos.buscar(nome);
           return achados.length ? { contatos: achados } : { contatos: [], aviso: "Nenhum contato com esse nome. Peça o número e ofereça salvar." };
         }
         if (acao === "salvar") return { salvo: await contatos.salvar({ nome, telefone, apelido }) };
-        if (acao === "apagar") return contatos.apagar(nome);
+        if (acao === "apagar") return comConfirmacao(armazem, ctx, `contato:${String(nome).toLowerCase()}`, `o contato ${nome}`, () => contatos.apagar(nome));
         throw new Error(`Ação desconhecida: ${acao}`);
       },
     });
@@ -470,10 +492,10 @@ export function criarFerramentas(banco, agenda = null, whatsapp = null, computad
 
   return {
     definicoes: comStrict(ferramentas),
-    async executar(nome, input) {
+    async executar(nome, input, ctx = {}) {
       const f = porNome.get(nome);
       if (!f) throw new Error(`Ferramenta desconhecida: ${nome}`);
-      return f.executar(input ?? {});
+      return f.executar(input ?? {}, ctx);
     },
   };
 }

@@ -83,6 +83,19 @@ export class Telegram {
     return this.api("sendMessage", corpo);
   }
 
+  // Manda um arquivo (ex.: a cópia de segurança) para o chat.
+  async enviarArquivo(chatId, nome, conteudo, legenda = "") {
+    if (!this.configurado) throw new Error("Telegram não configurado: falta TELEGRAM_BOT_TOKEN.");
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    if (legenda) form.append("caption", legenda.slice(0, 1000));
+    form.append("document", new Blob([conteudo], { type: "application/json" }), nome);
+    const resp = await this.fetch(`${API}/bot${this.token}/sendDocument`, { method: "POST", body: form });
+    const dados = await resp.json().catch(() => ({}));
+    if (!dados.ok) throw new Error(`O Telegram recusou o arquivo: ${dados.description || resp.status}`);
+    return dados.result;
+  }
+
   async #baixarArquivo(fileId, tipo) {
     const arquivo = await this.api("getFile", { file_id: fileId });
     const resp = await this.fetch(`${API}/file/bot${this.token}/${arquivo.file_path}`);

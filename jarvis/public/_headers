@@ -1,0 +1,9 @@
+# Cabeçalhos de segurança das telas do Jarvis (o Cloudflare lê este arquivo).
+# A política diz ao navegador de onde a página pode carregar coisas: só do próprio Jarvis
+# e as fontes do Google. Isso dificulta muito explorar qualquer falha futura.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Permissions-Policy: microphone=(self), camera=(self), geolocation=(), payment=(), usb=()

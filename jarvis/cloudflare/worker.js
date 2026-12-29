@@ -9,7 +9,8 @@ export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/")) {
-      tratar ||= criarJarvis(new ArmazemD1(env.DB));
+      // exigirSenha: sem JARVIS_SENHA configurada, o Jarvis trava em vez de abrir para qualquer um.
+      tratar ||= criarJarvis(new ArmazemD1(env.DB), { exigirSenha: true });
       return tratar(req);
     }
     return env.ASSETS.fetch(req);
